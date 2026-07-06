@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Library Acquisition — Vendor Portal</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-functions-compat.js"></script>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111a2e; --panel2:#0f1830; --border:#1f2b47;
+    --accent:#22d3ee; --accent2:#0891b2; --text:#e2e8f0; --muted:#8ba0c2; --good:#22c55e;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:linear-gradient(180deg,#070c17,#0b1220);color:var(--text);min-height:100vh;}
+  header{padding:24px 32px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;}
+  header h1{font-size:20px;margin:0;color:#fff;}
+  header h1 span{color:var(--accent);}
+  .wrap{max-width:900px;margin:0 auto;padding:24px 16px 80px;}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px;margin-bottom:20px;}
+  .card h2{margin-top:0;font-size:16px;color:var(--accent);}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px;}
+  input,select{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font-size:14px;}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px;}
+  button{cursor:pointer;border:none;border-radius:8px;padding:11px 20px;font-weight:600;font-size:14px;}
+  .btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#00212b;}
+  .btn-secondary{background:transparent;border:1px solid var(--border);color:var(--text);}
+  .btn-small{padding:6px 12px;font-size:12px;}
+  .acq-meta{color:var(--muted);font-size:12px;}
+  .hidden{display:none;}
+  #loginBox{max-width:380px;margin:80px auto;}
+  .submitted-tag{color:var(--good);font-weight:600;font-size:12px;}
+  .book-title{font-size:16px;font-weight:600;color:#fff;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📚 Central Library <span>Vendor Portal</span></h1>
+  <div id="userBox" class="hidden">
+    <span id="userEmail" class="acq-meta"></span>
+    &nbsp; <button class="btn-secondary btn-small" onclick="logout()">Log out</button>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div id="loginBox" class="card">
+    <h2>Vendor Login</h2>
+    <p class="acq-meta">Use the User ID (email) and password sent to your registered email address.</p>
+    <label>Email</label>
+    <input id="loginEmail" type="email">
+    <label>Password</label>
+    <input id="loginPassword" type="password">
+    <br><br>
+    <button class="btn-primary" onclick="login()">Log In</button>
+    <p id="loginError" style="color:#f87171;font-size:13px;"></p>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="card">
+      <h2>📖 Open Book Requests</h2>
+      <p class="acq-meta">Submit your best price, discount, and supply time before the deadline shown for each title.</p>
+      <div id="acqList"></div>
+    </div>
+  </div>
+
+</div>
+
+<script src="firebase-config.js"></script>
+<script>
+let currentVendor = null;
+
+auth.onAuthStateChanged(async user => {
+  if (user) {
+    document.getElementById('loginBox').classList.add('hidden');
+    document.getElementById('app').classList.remove('hidden');
+    document.getElementById('userBox').classList.remove('hidden');
+    document.getElementById('userEmail').textContent = user.email;
+
+    const vSnap = await db.collection('vendors').where('email','==', user.email).limit(1).get();
+    if (!vSnap.empty){
+      currentVendor = { id: vSnap.docs[0].id, ...vSnap.docs[0].data() };
+    }
+    loadOpenAcquisitions();
+  } else {
+    document.getElementById('loginBox').classList.remove('hidden');
+    document.getElementById('app').classList.add('hidden');
+    document.getElementById('userBox').classList.add('hidden');
+  }
+});
+
+function login(){
+  const email = document.getElementById('loginEmail').value.trim();
+  const pw = document.getElementById('loginPassword').value;
+  auth.signInWithEmailAndPassword(email, pw)
+    .catch(err => document.getElementById('loginError').textContent = err.message);
+}
+function logout(){ auth.signOut(); }
+
+function loadOpenAcquisitions(){
+  db.collection('acquisitions').where('status','==','pending').orderBy('deadline').onSnapshot(async snap => {
+    const container = document.getElementById('acqList');
+    container.innerHTML = "";
+    if (snap.empty){
+      container.innerHTML = `<p class="acq-meta">No open book requests right now.</p>`;
+      return;
+    }
+    for (const doc of snap.docs){
+      await renderAcqCard(doc.id, doc.data(), container);
+    }
+  });
+}
+
+async function renderAcqCard(id, acq, container){
+  const now = new Date();
+  const deadline = acq.deadline.toDate();
+  const expired = now > deadline;
+
+  let alreadySubmitted = null;
+  if (currentVendor){
+    const qDoc = await db.collection('acquisitions').doc(id).collection('quotes').doc(currentVendor.id).get();
+    if (qDoc.exists) alreadySubmitted = qDoc.data();
+  }
+
+  const box = document.createElement('div');
+  box.style.borderTop = "1px solid var(--border)";
+  box.style.padding = "16px 0";
+
+  let formHtml;
+  if (expired){
+    formHtml = `<p class="acq-meta" style="color:#f59e0b;">Deadline has passed — quotation window closed.</p>`;
+  } else if (alreadySubmitted){
+    formHtml = `<p class="submitted-tag">✔ You submitted: ₹${alreadySubmitted.price} ${alreadySubmitted.currency},
+      ${alreadySubmitted.discountPercent}% discount, ${alreadySubmitted.supplyDays} days supply.</p>`;
+  } else {
+    formHtml = `
+      <div class="grid3">
+        <div><label>Price (per copy) *</label><input id="price_${id}" type="number" min="0"></div>
+        <div><label>Currency</label>
+          <select id="currency_${id}"><option>INR</option><option>USD</option><option>GBP</option><option>EUR</option></select>
+        </div>
+        <div><label>Discount % *</label><input id="discount_${id}" type="number" min="0" max="100"></div>
+      </div>
+      <label>Supply Time (days) *</label>
+      <input id="supply_${id}" type="number" min="1" style="max-width:200px;">
+      <br><br>
+      <button class="btn-primary btn-small" onclick="submitQuote('${id}')">Submit Quotation</button>
+      <span id="quoteStatus_${id}" class="acq-meta"></span>
+    `;
+  }
+
+  box.innerHTML = `
+    <div class="book-title">${acq.title}</div>
+    <div class="acq-meta">
+      ${acq.author ? 'By ' + acq.author + ' · ' : ''}${acq.publisher || ''} ${acq.edition ? '('+acq.edition+')' : ''}<br>
+      ISBN: ${acq.isbn || '-'} · Qty: ${acq.quantity} · Estimated price: ₹${acq.estimatedPriceINR}<br>
+      Quote deadline: <strong>${formatDate(acq.deadline)}</strong>
+      ${acq.notes ? '<br>Note: ' + acq.notes : ''}
+    </div>
+    <br>${formHtml}
+  `;
+  container.appendChild(box);
+}
+
+async function submitQuote(acqId){
+  if (!currentVendor){
+    alert("Your login email isn't linked to a vendor record. Contact the library.");
+    return;
+  }
+  const price = Number(document.getElementById(`price_${acqId}`).value);
+  const currency = document.getElementById(`currency_${acqId}`).value;
+  const discountPercent = Number(document.getElementById(`discount_${acqId}`).value);
+  const supplyDays = Number(document.getElementById(`supply_${acqId}`).value);
+
+  if (!price || discountPercent === "" || !supplyDays){
+    document.getElementById(`quoteStatus_${acqId}`).textContent = "Please fill all required fields.";
+    return;
+  }
+
+  await db.collection('acquisitions').doc(acqId).collection('quotes').doc(currentVendor.id).set({
+    vendorId: currentVendor.id,
+    vendorName: currentVendor.name,
+    price, currency, discountPercent, supplyDays,
+    submittedAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+
+  document.getElementById(`quoteStatus_${acqId}`).textContent = "Submitted ✔";
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Only signed-in users with a doc in /admins/{uid} are treated as admin.
+    function isAdmin() {
+      return request.auth != null &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isVendor(vendorId) {
+      return request.auth != null && request.auth.uid == vendorId;
+    }
+
+    // Admin allow-list. Add a doc here (doc ID = the admin's Firebase Auth UID)
+    // manually in the console the first time you set this up.
+    match /admins/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false; // manage via console only
+    }
+
+    match /vendors/{vendorId} {
+      allow read: if request.auth != null;       // vendors need to read their own record
+      allow write: if isAdmin();                 // only admin/Cloud Function creates vendors
+    }
+
+    match /acquisitions/{acqId} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if isAdmin();
+
+      match /quotes/{vendorId} {
+        allow read: if isAdmin() || isVendor(vendorId);
+        // A vendor may only write their OWN quote, and only before the deadline.
+        allow create, update: if isVendor(vendorId) &&
+                                  request.time <= get(/databases/$(database)/documents/acquisitions/$(acqId)).data.deadline;
+        allow delete: if isAdmin();
+      }
+    }
+  }
+}

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Library Acquisition — Admin</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-functions-compat.js"></script>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111a2e; --panel2:#0f1830; --border:#1f2b47;
+    --accent:#22d3ee; --accent2:#0891b2; --text:#e2e8f0; --muted:#8ba0c2;
+    --good:#22c55e; --warn:#f59e0b;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:linear-gradient(180deg,#070c17,#0b1220);color:var(--text);min-height:100vh;}
+  header{padding:24px 32px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;}
+  header h1{font-size:20px;margin:0;color:#fff;}
+  header h1 span{color:var(--accent);}
+  .wrap{max-width:1100px;margin:0 auto;padding:24px 16px 80px;}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:24px;margin-bottom:24px;}
+  .card h2{margin-top:0;font-size:17px;color:var(--accent);}
+  label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px;}
+  input,select,textarea{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font-size:14px;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;}
+  button{cursor:pointer;border:none;border-radius:8px;padding:11px 20px;font-weight:600;font-size:14px;}
+  .btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#00212b;}
+  .btn-secondary{background:transparent;border:1px solid var(--border);color:var(--text);}
+  .btn-small{padding:6px 12px;font-size:12px;}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px;}
+  th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--border);}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em;}
+  .badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;}
+  .badge-pending{background:#3730a3;color:#c7d2fe;}
+  .badge-closed{background:#374151;color:#d1d5db;}
+  .badge-ordered{background:#065f46;color:#a7f3d0;}
+  .winner-row{background:rgba(34,197,94,.12);}
+  .winner-tag{color:var(--good);font-weight:700;font-size:11px;}
+  .acq-header{display:flex;justify-content:space-between;align-items:center;cursor:pointer;}
+  .acq-meta{color:var(--muted);font-size:12px;}
+  .hidden{display:none;}
+  #loginBox{max-width:380px;margin:80px auto;}
+  .rule-note{font-size:12px;color:var(--muted);margin-top:6px;}
+  .toast{position:fixed;bottom:24px;right:24px;background:var(--panel);border:1px solid var(--accent);color:var(--text);padding:12px 18px;border-radius:10px;font-size:13px;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📚 Central Library <span>Acquisition Portal</span> — Admin</h1>
+  <div id="userBox" class="hidden">
+    <span id="userEmail" class="acq-meta"></span>
+    &nbsp; <button class="btn-secondary btn-small" onclick="logout()">Log out</button>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <!-- LOGIN -->
+  <div id="loginBox" class="card">
+    <h2>Admin Login</h2>
+    <label>Email</label>
+    <input id="loginEmail" type="email" placeholder="you@iitjammu.ac.in">
+    <label>Password</label>
+    <input id="loginPassword" type="password">
+    <br><br>
+    <button class="btn-primary" onclick="login()">Log In</button>
+    <p id="loginError" style="color:#f87171;font-size:13px;"></p>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="app" class="hidden">
+
+    <div class="card">
+      <h2>➕ Add New Book Acquisition</h2>
+      <div class="grid2">
+        <div><label>Title *</label><input id="f_title"></div>
+        <div><label>Author(s)</label><input id="f_author"></div>
+        <div><label>ISBN</label><input id="f_isbn"></div>
+        <div><label>Publisher</label><input id="f_publisher"></div>
+        <div><label>Edition / Year</label><input id="f_edition"></div>
+        <div><label>Quantity</label><input id="f_qty" type="number" min="1" value="1"></div>
+        <div><label>Estimated Price (₹, per copy) *</label><input id="f_price" type="number" min="0"></div>
+        <div><label>Quotation Deadline *</label><input id="f_deadline" type="date"></div>
+      </div>
+      <label>Notes for vendors (optional)</label>
+      <textarea id="f_notes" rows="2"></textarea>
+      <p class="rule-note">Rule that will apply automatically: books above ₹10,000 → highest discount % wins. ₹10,000 or below → shortest supply time wins.</p>
+      <br>
+      <button class="btn-primary" onclick="addAcquisition()">Save & Notify Vendors</button>
+      <span id="addStatus" class="acq-meta"></span>
+    </div>
+
+    <div class="card">
+      <h2>🏢 Vendors</h2>
+      <div class="grid2">
+        <div><label>Vendor Name</label><input id="v_name"></div>
+        <div><label>Vendor Email</label><input id="v_email" type="email"></div>
+      </div>
+      <br>
+      <button class="btn-secondary" onclick="addVendor()">Add Vendor & Send Login</button>
+      <span id="vendorStatus" class="acq-meta"></span>
+      <table id="vendorTable"><thead><tr><th>Name</th><th>Email</th><th>Status</th></tr></thead><tbody></tbody></table>
+    </div>
+
+    <div class="card">
+      <h2>📖 Acquisitions & Quotations</h2>
+      <div id="acqList"></div>
+    </div>
+
+  </div>
+</div>
+
+<script src="firebase-config.js"></script>
+<script>
+// ---------------- AUTH ----------------
+auth.onAuthStateChanged(user => {
+  if (user) {
+    document.getElementById('loginBox').classList.add('hidden');
+    document.getElementById('app').classList.remove('hidden');
+    document.getElementById('userBox').classList.remove('hidden');
+    document.getElementById('userEmail').textContent = user.email;
+    loadVendors();
+    loadAcquisitions();
+  } else {
+    document.getElementById('loginBox').classList.remove('hidden');
+    document.getElementById('app').classList.add('hidden');
+    document.getElementById('userBox').classList.add('hidden');
+  }
+});
+
+function login(){
+  const email = document.getElementById('loginEmail').value.trim();
+  const pw = document.getElementById('loginPassword').value;
+  auth.signInWithEmailAndPassword(email, pw)
+    .catch(err => document.getElementById('loginError').textContent = err.message);
+}
+function logout(){ auth.signOut(); }
+
+// ---------------- ADD ACQUISITION ----------------
+async function addAcquisition(){
+  const title = document.getElementById('f_title').value.trim();
+  const price = Number(document.getElementById('f_price').value);
+  const deadlineStr = document.getElementById('f_deadline').value;
+  if(!title || !price || !deadlineStr){
+    document.getElementById('addStatus').textContent = "Please fill Title, Price and Deadline.";
+    return;
+  }
+  const deadline = new Date(deadlineStr + "T23:59:59");
+
+  const docData = {
+    title,
+    author: document.getElementById('f_author').value.trim(),
+    isbn: document.getElementById('f_isbn').value.trim(),
+    publisher: document.getElementById('f_publisher').value.trim(),
+    edition: document.getElementById('f_edition').value.trim(),
+    quantity: Number(document.getElementById('f_qty').value) || 1,
+    estimatedPriceINR: price,
+    notes: document.getElementById('f_notes').value.trim(),
+    deadline: firebase.firestore.Timestamp.fromDate(deadline),
+    status: "pending",
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    createdBy: auth.currentUser.email
+  };
+
+  document.getElementById('addStatus').textContent = "Saving...";
+  const ref = await db.collection('acquisitions').add(docData);
+
+  // Trigger vendor notification emails via Cloud Function
+  try {
+    const notifyVendors = functions.httpsCallable('notifyVendorsOfNewBook');
+    await notifyVendors({ acquisitionId: ref.id });
+    document.getElementById('addStatus').textContent = "Saved. Vendors notified by email ✔";
+  } catch(e){
+    document.getElementById('addStatus').textContent = "Saved, but email notification failed: " + e.message;
+  }
+
+  ['f_title','f_author','f_isbn','f_publisher','f_edition','f_notes','f_price','f_deadline']
+    .forEach(id => document.getElementById(id).value = "");
+  document.getElementById('f_qty').value = 1;
+}
+
+// ---------------- VENDORS ----------------
+async function addVendor(){
+  const name = document.getElementById('v_name').value.trim();
+  const email = document.getElementById('v_email').value.trim();
+  if(!name || !email){ return; }
+  document.getElementById('vendorStatus').textContent = "Creating account...";
+  try {
+    const createVendor = functions.httpsCallable('createVendorAccount');
+    await createVendor({ name, email });
+    document.getElementById('vendorStatus').textContent = "Vendor added. Login emailed ✔";
+    document.getElementById('v_name').value = "";
+    document.getElementById('v_email').value = "";
+    loadVendors();
+  } catch(e){
+    document.getElementById('vendorStatus').textContent = "Error: " + e.message;
+  }
+}
+
+function loadVendors(){
+  db.collection('vendors').orderBy('name').onSnapshot(snap => {
+    const tbody = document.querySelector('#vendorTable tbody');
+    tbody.innerHTML = "";
+    snap.forEach(doc => {
+      const v = doc.data();
+      tbody.innerHTML += `<tr><td>${v.name}</td><td>${v.email}</td><td>${v.active ? "Active":"Inactive"}</td></tr>`;
+    });
+  });
+}
+
+// ---------------- ACQUISITIONS + QUOTES ----------------
+function loadAcquisitions(){
+  db.collection('acquisitions').orderBy('createdAt','desc').onSnapshot(snap => {
+    const container = document.getElementById('acqList');
+    container.innerHTML = "";
+    snap.forEach(doc => renderAcquisition(doc.id, doc.data(), container));
+  });
+}
+
+function renderAcquisition(id, acq, container){
+  const box = document.createElement('div');
+  box.style.borderTop = "1px solid var(--border)";
+  box.style.padding = "16px 0";
+
+  const badgeClass = acq.status === 'ordered' ? 'badge-ordered' : (acq.status === 'closed' ? 'badge-closed' : 'badge-pending');
+  const rule = acq.estimatedPriceINR > 10000 ? "Highest discount wins" : "Shortest supply time wins";
+
+  box.innerHTML = `
+    <div class="acq-header" onclick="this.nextElementSibling.classList.toggle('hidden')">
+      <div>
+        <strong>${acq.title}</strong> — ₹${acq.estimatedPriceINR} × ${acq.quantity}
+        <span class="badge ${badgeClass}">${acq.status}</span>
+      </div>
+      <div class="acq-meta">Deadline: ${formatDate(acq.deadline)} · ${rule}</div>
+    </div>
+    <div class="hidden" id="quotes_${id}">
+      <table>
+        <thead><tr><th>Vendor</th><th>Price</th><th>Currency</th><th>Discount %</th><th>Supply (days)</th><th>Submitted</th></tr></thead>
+        <tbody id="quoteRows_${id}"><tr><td colspan="6" class="acq-meta">Loading quotes…</td></tr></tbody>
+      </table>
+      <br>
+      <button class="btn-primary btn-small" onclick="placeOrder('${id}')" ${acq.status==='ordered' ? 'disabled':''}>
+        ${acq.status==='ordered' ? 'Order Placed' : 'Place Order with Highlighted Vendor'}
+      </button>
+    </div>
+  `;
+  container.appendChild(box);
+
+  db.collection('acquisitions').doc(id).collection('quotes').onSnapshot(qsnap => {
+    const quotes = [];
+    qsnap.forEach(q => quotes.push({ id: q.id, ...q.data() }));
+    const winner = pickWinningQuote(acq.estimatedPriceINR, quotes);
+    const rows = document.getElementById(`quoteRows_${id}`);
+    if(!rows) return;
+    if(quotes.length === 0){
+      rows.innerHTML = `<tr><td colspan="6" class="acq-meta">No quotations received yet.</td></tr>`;
+      return;
+    }
+    rows.innerHTML = quotes.map(q => `
+      <tr class="${winner && winner.id===q.id ? 'winner-row':''}">
+        <td>${q.vendorName} ${winner && winner.id===q.id ? '<span class="winner-tag">★ RECOMMENDED</span>':''}</td>
+        <td>${q.price}</td>
+        <td>${q.currency}</td>
+        <td>${q.discountPercent}%</td>
+        <td>${q.supplyDays}</td>
+        <td>${formatDate(q.submittedAt)}</td>
+      </tr>`).join('');
+    window[`winner_${id}`] = winner;
+  });
+}
+
+async function placeOrder(acqId){
+  const winner = window[`winner_${acqId}`];
+  if(!winner){ alert("No quotes to base an order on yet."); return; }
+  if(!confirm(`Place order with ${winner.vendorName}?`)) return;
+  await db.collection('acquisitions').doc(acqId).update({
+    status: 'ordered',
+    orderedVendorId: winner.vendorId,
+    orderedVendorName: winner.vendorName,
+    orderedAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+}
+</script>
+</body>
+</html>
